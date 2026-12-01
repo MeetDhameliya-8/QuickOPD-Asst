@@ -12,6 +12,7 @@ class Evidence(BaseModel):
     statement: str = Field(min_length=3, max_length=2000)
     source_page: int = Field(ge=1)
     source_excerpt: str = Field(min_length=1, max_length=1000)
+    source_file: str | None = None
     uncertain: bool = False
 
 
@@ -36,6 +37,7 @@ class ClinicalSummary(BaseModel):
     encounters: list[Encounter] = Field(min_length=1)
     alerts: list[Evidence] = Field(default_factory=list)
     unresolved_questions: list[str] = Field(default_factory=list)
+    doctor_considerations: list[str] = Field(default_factory=list)
 
 
 def parse_clinical_json(raw: str, registration: str, page_count: int) -> dict:
@@ -65,21 +67,26 @@ def parse_clinical_json(raw: str, registration: str, page_count: int) -> dict:
     return result
 
 
-def build_prompt(registration: str, page_count: int) -> str:
-    return f"""You are extracting an evidence-linked history from ONE patient PDF for clinician review.
-Patient registration number: {registration}. Source PDF pages: {page_count}.
+def build_prompt(registration: str, page_count: int, file_names: list[str] | None = None) -> str:
+    files = ""
+    if file_names:
+        files = (f"\nThere are {len(file_names)} PDF files attached, in this order: {', '.join(file_names)}. "
+                 "Set source_file on every evidence item to the exact file name it came from, and source_page to the page "
+                 "within that file. Merge all files into ONE chronology by clinical/visit date.\n")
+    return f"""You are preparing an evidence-linked history from patient PDF(s) for a DOCTOR to read quickly.
+Patient registration number: {registration}. Largest PDF has {page_count} pages.{files}
 
 Return ONLY one JSON object matching this schema:
-{{"registration_number":"{registration}","encounters":[{{"visit_date":"YYYY-MM-DD or null","date_uncertain":false,"reports":[{{"statement":"...","source_page":1,"source_excerpt":"exact short phrase","uncertain":false}}],"clinical_findings":[],"prescriptions":[],"follow_up":[]}}],"alerts":[],"unresolved_questions":[]}}
+{{"registration_number":"{registration}","encounters":[{{"visit_date":"YYYY-MM-DD or null","date_uncertain":false,"reports":[{{"statement":"...","source_file":"name.pdf","source_page":1,"source_excerpt":"exact short phrase","uncertain":false}}],"clinical_findings":[],"prescriptions":[],"follow_up":[]}}],"alerts":[],"unresolved_questions":[],"doctor_considerations":["..."]}}
 
 Instructions:
-- Read the entire PDF and group encounters by clinical/visit date, not scan or upload date.
+- Read every page and group encounters by clinical/visit date, not scan or upload date. Order oldest to newest.
 - Link CBC/pathology/imaging results and prescribed medicines to the most supported visit; use null date if unverified.
-- Record investigations, findings, treatment, and follow-up separately, each with a real PDF page number and short source excerpt.
+- Record investigations, findings, treatment, and follow-up separately, each with a real page number and short source excerpt.
 - Never invent medicines, doses, laboratory values, diagnoses, dates, or causal relationships.
 - Mark illegible prescriptions, missing dates, and contradictions as uncertain and list questions for the doctor.
 - Distinguish documented historical prescriptions from current medications.
-- No new diagnosis, treatment recommendation, or patient advice.
+- doctor_considerations: up to 5 short points for the doctor to consider (trends over time, overdue follow-up, abnormal values that were not acted on). These are AI suggestions for a clinician only, never advice for the patient.
 - If there is insufficient source evidence, state that clearly; do not fill missing fields.
 - Output valid JSON only, no Markdown or explanatory text.
 """

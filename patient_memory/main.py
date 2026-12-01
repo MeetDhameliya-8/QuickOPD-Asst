@@ -22,6 +22,8 @@ from pypdf import PdfReader
 from .clinical import parse_clinical_json
 from .gpt_browser import extract_with_browser
 from .indexing import inspect_pdf
+from .inbox import MetaMessenger, SimulatedMessenger, register_inbox
+from .sources import DriveSource, LocalSource
 
 ROOT = Path(__file__).resolve().parent.parent
 REG_PATTERN = re.compile(r"^[A-Za-z0-9_-]{3,30}$")
@@ -95,7 +97,7 @@ def password_matches(password: str, encoded: str) -> bool:
 
 
 def create_app(db_path: Path | None = None, pdf_directory: Path | None = None, setup_key: str | None = None,
-               extractor=None) -> FastAPI:
+               extractor=None, document_source=None, summarizer=None, messenger=None) -> FastAPI:
     load_env_file(ROOT / ".env")
     db = Path(db_path or os.getenv("DATABASE_PATH", "data/patient_memory.db"))
     pdfs = Path(pdf_directory or os.getenv("PDF_DIRECTORY", "patient_pdfs"))
@@ -495,6 +497,26 @@ def create_app(db_path: Path | None = None, pdf_directory: Path | None = None, s
             conn.execute("UPDATE summary_jobs SET status='approved',reviewed_by=?,reviewed_at=? WHERE id=?",
                          (admin["id"], int(time.time()), job_id))
         return {"status": "approved"}
+
+    # --- WhatsApp + doctor inbox: sources and providers come from the environment unless injected ---
+    if document_source is None:
+        folder, creds = os.getenv("GDRIVE_FOLDER_ID", ""), os.getenv("GOOGLE_SERVICE_ACCOUNT_FILE", "")
+        if folder and creds and Path(creds).is_file():
+            document_source = DriveSource(folder, creds)
+        else:
+            if folder or creds:
+                print(f"WARNING: Google Drive is configured but the key file {creds!r} was not found; "
+                      "using local patient_pdfs instead.", flush=True)
+            document_source = LocalSource(pdfs)
+    if summarizer is None and os.getenv("OPENAI_API_KEY") and \
+            os.getenv("OPENAI_PROCESSING_ENABLED", "false").lower() == "true":
+        from .summarizer import summarize_with_openai
+        key, model = os.environ["OPENAI_API_KEY"], os.getenv("OPENAI_MODEL", "gpt-4o")
+        summarizer = lambda blobs, reg, pages: summarize_with_openai(blobs, reg, pages, key, model)
+    if messenger is None:
+        token, number_id = os.getenv("WHATSAPP_TOKEN", ""), os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
+        messenger = MetaMessenger(token, number_id) if token and number_id else SimulatedMessenger()
+    register_inbox(app, connection, require_admin, check_origin, ROOT, document_source, summarizer, messenger)
 
     return app
 

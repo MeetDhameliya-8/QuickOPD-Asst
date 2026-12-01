@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Doctor Inbox</title>
+<style>
+:root{font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;color:#183348;background:#f4f8fb}*{box-sizing:border-box}body{margin:0}
+button,input,textarea{font:inherit}button{cursor:pointer;border:0;border-radius:9px;padding:9px 14px;font-weight:650}
+.primary{background:#117f83;color:#fff}.secondary{background:#eaf3f5;color:#206c76}.hidden{display:none!important}
+.top{background:#123145;color:#fff;padding:14px 24px;display:flex;justify-content:space-between;align-items:center}.top a{color:#bfe3e6;margin-left:16px}
+.badge{font-size:12px;background:#244e60;border-radius:20px;padding:3px 10px;margin-left:8px}
+.layout{display:grid;grid-template-columns:300px 1fr;height:calc(100vh - 54px)}
+.list{border-right:1px solid #dce8ee;overflow:auto;background:#fff}
+.conv{padding:12px 16px;border-bottom:1px solid #edf2f5;cursor:pointer}.conv:hover,.conv.active{background:#eef7f8}
+.conv b{display:block}.conv small{color:#7b909d;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{background:#e0533d;color:#fff;border-radius:10px;font-size:11px;padding:1px 7px;float:right}
+.detail{display:grid;grid-template-columns:1fr 1fr;overflow:hidden}
+.col{overflow:auto;padding:18px 22px}.col+.col{border-left:1px solid #dce8ee;background:#fbfdfe}
+h2{font-size:16px;margin:0 0 10px}h3{font-size:15px;margin:0 0 8px}h4{font-size:13px;color:#42717a;margin:12px 0 4px}
+.msg{max-width:85%;padding:8px 12px;border-radius:12px;margin:6px 0;background:#fff;border:1px solid #dce8ee;white-space:pre-wrap}
+.msg.out{margin-left:auto;background:#dff3ee;border-color:#bfe3d6}.msg small{display:block;color:#7b909d;font-size:11px}
+.msg.failed{border-color:#e0533d}
+textarea{width:100%;border:1px solid #cadce3;border-radius:10px;padding:10px;min-height:80px}
+.visit{border-left:3px solid #188c90;padding:2px 0 8px 14px;margin:14px 0}ul{padding-left:18px;margin:3px 0}li{margin:5px 0}
+.pg{color:#6c8c9c;font-size:12px}.warn{color:#996229}.note{background:#fff7e9;color:#795728;border-radius:8px;padding:10px;font-size:13px;margin:8px 0}
+.sim{padding:12px 16px;background:#fff7e9;border-top:1px solid #f0dfbd;font-size:13px}.sim input{width:100%;margin:4px 0;padding:6px;border:1px solid #cadce3;border-radius:6px}
+.empty{padding:40px;color:#7b909d;text-align:center}.err{color:#b3392a;font-size:13px}
+@media(max-width:900px){.layout{grid-template-columns:1fr;height:auto}.detail{grid-template-columns:1fr}.col+.col{border-left:0;border-top:1px solid #dce8ee}}
+</style></head><body>
+<header class="top"><div><strong>Doctor Inbox</strong><span class="badge" id="modeBadge"></span></div><div><a href="/files">Find files</a><a href="/">Dashboard</a></div></header>
+<div id="needLogin" class="empty hidden">Please <a href="/">sign in</a> first, then return here.</div>
+<div class="layout" id="app">
+ <aside class="list"><div id="convList"></div>
+  <div class="sim hidden" id="sim"><strong>WhatsApp simulator</strong> (test mode, nothing is really sent)
+   <input id="simPhone" placeholder="Patient phone, e.g. 919876543210" value="919876543210">
+   <input id="simText" placeholder="Type as the patient, e.g. Hi">
+   <button class="secondary" id="simSend" type="button">Send as patient</button><div class="err" id="simErr"></div></div>
+ </aside>
+ <section class="detail" id="detail"><div class="empty" style="grid-column:1/-1">Select a conversation.</div></section>
+</div>
+<script>
+const $=id=>document.getElementById(id);let current=null,timer=null;
+function el(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
+async function api(path,opt={}){const r=await fetch(path,{credentials:'same-origin',...opt,headers:{...(opt.body?{'Content-Type':'application/json'}:{}),...opt.headers}});let d;try{d=await r.json()}catch{d={detail:'Unexpected response'}}if(!r.ok){const e=new Error(typeof d.detail==='string'?d.detail:'Request failed');e.status=r.status;throw e}return d}
+function when(t){return new Date(t*1000).toLocaleString()}
+async function loadList(){const {conversations}=await api('/api/inbox/conversations');const box=$('convList');box.replaceChildren();if(!conversations.length)box.appendChild(el('div','No conversations yet.','empty'));
+ for(const c of conversations){const d=el('div','', 'conv'+(c.id===current?' active':''));const b=el('b','+'+c.phone);if(c.unread)b.appendChild(el('span',c.unread,'dot'));d.appendChild(b);d.appendChild(el('small',(c.registration?'Reg '+c.registration+' · ':'')+c.state.replaceAll('_',' ')));d.appendChild(el('small',c.last||''));d.onclick=()=>open(c.id);box.appendChild(d)}}
+function evidence(parent,title,items){if(!items?.length)return;parent.appendChild(el('h4',title));const ul=el('ul');for(const i of items){const li=el('li',i.statement);li.appendChild(el('span',` · ${i.source_file||'PDF'} p.${i.source_page}${i.uncertain?' · UNCERTAIN':''}`,'pg'));ul.appendChild(li)}parent.appendChild(ul)}
+function renderHistory(h,col){col.appendChild(el('h2','Patient history (AI draft)'));
+ if(!h){col.appendChild(el('p','Waiting for the patient to give a registration number.','pg'));return}
+ col.appendChild(el('p','Files: '+h.files.join(', '),'pg'));
+ if(h.status==='processing')col.appendChild(el('div','Reading the reports… this takes a minute.','note'));
+ if(h.status==='failed'){col.appendChild(el('div','Summary failed: '+h.error,'note'))}
+ const rb=el('button','Re-generate','secondary');rb.type='button';rb.onclick=async()=>{try{await api(`/api/inbox/conversations/${current}/refresh-summary`,{method:'POST'});open(current)}catch(e){alert(e.message)}};
+ if(h.status!=='processing')col.appendChild(rb);
+ const s=h.summary;if(!s)return;col.appendChild(el('div','AI-generated from the PDFs. Verify against the originals before relying on it. Not for forwarding to the patient.','note'));
+ for(const v of s.encounters){const b=el('div','','visit');b.appendChild(el('h3',v.visit_date||'Date uncertain'));evidence(b,'Reports',v.reports);evidence(b,'Findings',v.clinical_findings);evidence(b,'Past prescriptions',v.prescriptions);evidence(b,'Follow-up',v.follow_up);col.appendChild(b)}
+ evidence(col,'Alerts',s.alerts);
+ if(s.doctor_considerations?.length){col.appendChild(el('h4','Points to consider (AI suggestions for the doctor)'));const ul=el('ul');for(const x of s.doctor_considerations)ul.appendChild(el('li',x));col.appendChild(ul)}
+ if(s.unresolved_questions?.length){col.appendChild(el('h4','Unresolved questions'));const ul=el('ul');for(const x of s.unresolved_questions)ul.appendChild(el('li',x,'warn'));col.appendChild(ul)}}
+async function open(id){current=id;const c=await api('/api/inbox/conversations/'+id);const d=$('detail');d.replaceChildren();
+ const left=el('div','','col'),right=el('div','','col');
+ left.appendChild(el('h2','+'+c.phone+(c.registration?' · Reg '+c.registration:'')));
+ for(const m of c.messages){const b=el('div','','msg '+m.direction+(m.status!=='ok'?' failed':''));b.appendChild(el('span',m.body));b.appendChild(el('small',(m.direction==='in'?'Patient':m.sender)+' · '+when(m.created_at)+(m.status!=='ok'?' · '+m.status:'')));left.appendChild(b)}
+ const ta=el('textarea');ta.placeholder='Write your reply to the patient…';left.appendChild(ta);
+ const err=el('div','','err'),send=el('button','Send via WhatsApp','primary');send.type='button';
+ send.onclick=async()=>{if(!ta.value.trim())return;send.disabled=true;err.textContent='';try{await api(`/api/inbox/conversations/${id}/reply`,{method:'POST',body:JSON.stringify({text:ta.value})});await open(id);loadList()}catch(e){err.textContent=e.message;send.disabled=false}};
+ const close=el('button','Close case','secondary');close.type='button';close.style.marginLeft='8px';close.onclick=async()=>{if(!confirm('Close this case? The next patient message restarts the registration-number step.'))return;await api(`/api/inbox/conversations/${id}/close`,{method:'POST'});open(id);loadList()};
+ left.append(el('br'),send,close,err);renderHistory(c.history,right);d.append(left,right);
+ left.scrollTop=left.scrollHeight;clearTimeout(timer);if(c.history?.status==='processing')timer=setTimeout(()=>{if(current===id)open(id)},4000);loadList()}
+$('simSend').onclick=async()=>{$('simErr').textContent='';try{await api('/api/inbox/simulate',{method:'POST',body:JSON.stringify({phone:$('simPhone').value,text:$('simText').value})});$('simText').value='';await loadList();if(current)open(current)}catch(e){$('simErr').textContent=e.message}};
+(async()=>{try{const s=await api('/api/inbox/status');$('modeBadge').textContent=`WhatsApp: ${s.whatsapp} · Files: ${s.source} · AI: ${s.ai_enabled?'on':'off'}`;if(s.whatsapp==='simulated')$('sim').classList.remove('hidden');await loadList();setInterval(loadList,8000)}catch(e){if(e.status===401){$('app').classList.add('hidden');$('needLogin').classList.remove('hidden')}}})();
+</script></body></html>

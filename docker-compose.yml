@@ -1,0 +1,13 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8010:8000"
+    env_file: .env
+    environment:
+      DATABASE_PATH: /app/data/patient_memory.db
+      PDF_DIRECTORY: /app/patient_pdfs
+    volumes:
+      - ./data:/app/data
+      - ./patient_pdfs:/app/patient_pdfs
+      - ./secrets:/app/secrets:ro
