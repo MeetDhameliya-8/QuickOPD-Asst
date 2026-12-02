@@ -5,7 +5,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-MAX_FILE_BYTES = 20 * 1024 * 1024
+MAX_FILE_MB = 100
+MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024
 MAX_FILES = 15
 
 
@@ -40,7 +41,7 @@ class LocalSource:
     def read(self, file: SourceFile) -> bytes:
         data = (self.directory / file.id).read_bytes()
         if len(data) > MAX_FILE_BYTES:
-            raise ValueError(f"{file.name} is larger than 20 MB")
+            raise ValueError(f"{file.name} is larger than {MAX_FILE_MB} MB")
         return data
 
 
@@ -81,7 +82,7 @@ class DriveSource:
                                     timeout=120)
         response.raise_for_status()
         if len(response.content) > MAX_FILE_BYTES:
-            raise ValueError(f"{file.name} is larger than 20 MB")
+            raise ValueError(f"{file.name} is larger than {MAX_FILE_MB} MB")
         return response.content
 
 

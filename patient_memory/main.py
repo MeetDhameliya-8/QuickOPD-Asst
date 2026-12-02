@@ -23,6 +23,7 @@ from .clinical import parse_clinical_json
 from .gpt_browser import extract_with_browser
 from .indexing import inspect_pdf
 from .inbox import MetaMessenger, SimulatedMessenger, register_inbox
+from .source_history import register_source_history
 from .sources import DriveSource, LocalSource
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -516,6 +517,8 @@ def create_app(db_path: Path | None = None, pdf_directory: Path | None = None, s
     if messenger is None:
         token, number_id = os.getenv("WHATSAPP_TOKEN", ""), os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
         messenger = MetaMessenger(token, number_id) if token and number_id else SimulatedMessenger()
+    register_source_history(app, connection, require_admin, check_origin, document_source, safe_pdf,
+                            extractor, executor, processing_enabled)
     register_inbox(app, connection, require_admin, check_origin, ROOT, document_source, summarizer, messenger)
 
     return app

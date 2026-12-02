@@ -41,26 +41,28 @@ python -m uvicorn patient_memory.main:app --host 127.0.0.1 --port 8000
 
 Open **http://127.0.0.1:8000**. Select **Sign up**, enter the setup key once to create your administrator account, then sign in.
 
-Place a **non-sensitive test PDF** in `patient_pdfs\213862.pdf`. Search for `213862`; if the registration isn't yet in the database, click **Register this patient**, search again, and view the PDF.
+Place a **non-sensitive test PDF** in `patient_pdfs`, named either `213862.pdf` or `REG_213862_2026-01-05_Test.pdf`. Search for `213862`, select the matching file, and click **View PDF**. Viewing and selected-file history do not require a patient registry entry.
 
 ## Optional GPT clinical history processing
 
 This is an experimental browser-automation integration. It is OFF by default. Only enable it with synthetic/test PDFs until the institution explicitly authorizes the handling of identifiable clinical data.
 
 1. Install dependencies with `pip install -r requirements.txt`.
-2. Start a **separate** Chrome user-data directory dedicated to this workflow. Chrome 136+ does not honor remote-debugging flags against its normal default profile. For example, close any other browser instance using the dedicated directory, then run this from PowerShell (adjust the Chrome executable location as needed):
+2. To use the Chrome profile you already signed in with, enable remote debugging at `chrome://inspect/#remote-debugging` and set `CHROME_CDP_ENDPOINT=auto` in `.env`. QuickOPD reads Chrome's current local debugging port when each job starts. Chrome may ask you to allow the connection.
+
+   Alternatively, start a **separate** Chrome user-data directory dedicated to this workflow and set `CHROME_CDP_ENDPOINT=http://127.0.0.1:9222`. For example, close any other browser instance using the dedicated directory, then run this from PowerShell (adjust the Chrome executable location as needed):
 
    ```powershell
    & "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 --user-data-dir="D:\patient-memory-chrome" https://chatgpt.com
    ```
 
-3. Sign in to ChatGPT *manually* in that dedicated profile. Do not enter passwords into the Python app.
+3. Sign in to ChatGPT *manually* in the selected Chrome profile. Do not enter passwords into the Python app. If Chrome asks whether to allow remote debugging when a job starts, approve it in Chrome; the connection waits up to four minutes.
 4. Confirm the ChatGPT workspace/account is approved to process the files and edit `.env` to set `GPT_PROCESSING_ENABLED=true`.
-5. Start FastAPI and open the dashboard. Search a registered patient with a valid PDF.
+5. Restart FastAPI and open the dashboard. Search for a registration number and select the local PDF to process. `REG_...` filenames are supported; a patient registry entry is not required.
 6. Tick the explicit external-processing authorization checkbox, then click **Generate history with GPT**.
 7. Wait for status **Needs review**. Examine the PDF page citations, dates, medication entries and uncertainties. Only then select **Mark clinically reviewed and approve**.
 
-The app uses one background Playwright worker and a new tab in the dedicated Chrome context. It attaches the PDF, sends a strict JSON prompt, waits for a completed response, and validates it. Because ChatGPT's web UI can change, a live browser test and selector audit are required before relying on this automation. Failures stay in the job record; they do not silently become approved summaries.
+The app uses one background Playwright worker and a new tab in the Chrome context. It attaches the selected PDF, waits for the filename to appear in the composer, fills the clinical JSON prompt, waits for the Send button, clicks Send, confirms the message appeared, and waits until the assistant has stopped generating and its reply is stable. It then validates the JSON and page citations. This browser flow follows GS007's upload-and-message pattern, while using QuickOPD's own clinical prompt and review rules. ChatGPT's web UI can change, so selectors may require maintenance. Failures stay in the job record; they do not silently become approved summaries.
 
 The summary is stored as JSON inside the local SQLite database, which is **not encrypted**. This is suitable only for synthetic data during development. Production clinical records require encryption, access logs, retention rules, backup procedures, and institutional approval.
 
@@ -77,11 +79,11 @@ The scanner creates filenames such as `Scan2026-08-20_112810.pdf`. The numeric f
 
 Re-running the indexer skips unchanged files by checksum. Replacing a PDF invalidates the earlier verification until review. Duplicate file bytes are marked as duplicates. This initial implementation indexes **local PDFs only**; Drive sync is deferred until OAuth access is configured.
 
-**Current limitation:** the earlier "Find patient" and GPT-summary routes still operate on explicitly registered `REGISTRATION.pdf` files. The new scanned-PDF index has its own search and protected viewer. Linking verified indexed documents into the multi-PDF clinical summarizer is the next integration step; this prevents an unverified OCR association from being sent to GPT.
+**Current limitation:** the scanned-PDF identity index and selected-file clinical history are separate. The history workflow uses the file selected by its name in the local source; it does not yet use the index's verified identity or support Drive PDFs. Staff must confirm the PDF belongs to the intended patient before authorizing external processing.
 
 ## Important rules
 
-- Filenames are **exact**, including uppercase/lowercase: `213862` searches for `213862.pdf`.
+- The dashboard file search accepts an exact `213862.pdf` or a `REG_213862_...pdf` filename. It does not match `REG_2138621_...pdf` when searching for `213862`.
 - The registry only indexes explicitly registered patients; it never lists arbitrary files from the folder.
 - Files must be real PDFs (beginning with `%PDF-`). Symlinked files are rejected.
 - The admin setup key permits new account creation. **Remove or rotate it after creating authorized accounts**; signup is disabled when the key is absent or shorter than 20 characters.
