@@ -67,6 +67,25 @@ def parse_clinical_json(raw: str, registration: str, page_count: int) -> dict:
     return result
 
 
+def parse_clinical_response(raw: str, registration: str, page_count: int,
+                            allowed_files: list[str] | None = None) -> dict:
+    """Accept versioned JSON, retaining the earlier JSON contract for compatibility.
+
+    New Markdown responses fail validation instead of becoming unstructured histories.
+    Previously stored Markdown remains readable through normalize_stored_summary.
+    """
+    from .clinical_v2 import parse_new_response
+
+    return parse_new_response(raw, registration, page_count, allowed_files)
+
+
+def build_clinical_history_prompt(registration: str, page_count: int, file_names: list[str] | None = None) -> str:
+    """Build the clinician's v1 prompt with verified source metadata."""
+    from .clinical_v1 import build_v1_prompt
+
+    return build_v1_prompt(registration, page_count, file_names)
+
+
 def build_prompt(registration: str, page_count: int, file_names: list[str] | None = None) -> str:
     files = ""
     if file_names:

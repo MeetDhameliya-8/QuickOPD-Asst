@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
 
-from patient_memory.clinical import parse_clinical_json
+from patient_memory.clinical import build_clinical_history_prompt, parse_clinical_json, parse_clinical_response
 from patient_memory.main import create_app
 
 
@@ -24,6 +24,42 @@ class ClinicalProcessingTests(unittest.TestCase):
             parse_clinical_json(example_summary("999999"), "213862", 2)
         with self.assertRaises(ValueError):
             parse_clinical_json(example_summary(page=3), "213862", 2)
+
+    def test_clinical_history_prompt_requires_json_and_rejects_new_markdown(self):
+        prompt = build_clinical_history_prompt("8058337", 4, ["REG_8058337.pdf"])
+        self.assertIn('"schema_version": "1.0"', prompt)
+        self.assertNotIn('"schema_version":"2.0"', prompt)
+        self.assertIn('Act as a clinical documentation assistant for a practicing doctor.', prompt)
+        self.assertIn("Expected registration number: 8058337", prompt)
+        self.assertIn("Supplied PDF file(s): REG_8058337.pdf", prompt)
+        with self.assertRaises(ValueError):
+            parse_clinical_response("# PATIENT CLINICAL HISTORY\n\n## Quick Clinical Snapshot\nStable.", "8058337", 4)
+
+    def test_v1_patient_identity_and_source_page_validation(self):
+        filename = "REG_8058337.pdf"
+        obj = {"schema_version": "1.0", "patient": {"registration_number": "8058337"},
+               "clinical_snapshot": "Documented history", "diagnoses": [], "latest_status": {},
+               "clinical_timeline": [{"finding": "Synthetic finding", "source_page": 2}],
+               "clinical_sections": [], "doctor_attention": [], "follow_up": [],
+               "uncertainties": [], "extraction_status": "complete"}
+        result = parse_clinical_response(json.dumps(obj), "8058337", 4, [filename])
+        self.assertEqual(result["schema_version"], "1.0")
+        self.assertEqual(result["clinical_timeline"][0]["source_file"], filename)
+        self.assertEqual(result["identity"]["status"], "unverified")
+        obj["clinical_timeline"][0]["source_page"] = 5
+        with self.assertRaises(ValueError):
+            parse_clinical_response(json.dumps(obj), "8058337", 4, [filename])
+        obj["clinical_timeline"][0]["source_page"] = 2
+        obj["clinical_timeline"][0]["source_file"] = "other.pdf"
+        with self.assertRaises(ValueError):
+            parse_clinical_response(json.dumps(obj), "8058337", 4, [filename])
+        obj["clinical_timeline"][0]["source_file"] = filename
+        obj["patient"]["registration_number"] = "another-patient"
+        self.assertEqual(parse_clinical_response(json.dumps(obj), "8058337", 4, [filename])["identity"]["status"], "conflict")
+        obj["patient"]["registration_number"] = "8058337"
+        obj["clinical_timeline"][0] = {"finding": "Synthetic finding", "source": {"page": 2}}
+        self.assertEqual(parse_clinical_response(json.dumps(obj), "8058337", 4, [filename])
+                         ["clinical_timeline"][0]["source"]["source_page"], 2)
 
     def test_async_job_requires_consent_then_review(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -46,13 +82,14 @@ class ClinicalProcessingTests(unittest.TestCase):
                 self.assertEqual(client.post(url, headers=headers, json={"confirm_external_processing": False}).status_code, 422)
                 started = client.post(url, headers=headers, json={"confirm_external_processing": True})
                 self.assertEqual(started.status_code, 202, started.text)
-                for _ in range(60):
+                for _ in range(100):
                     current = client.get("/api/patients/213862/summary").json()
-                    if current["status"] != "processing":
+                    if current["status"] not in ("queued", "processing", "validating"):
                         break
-                    time.sleep(.05)
+                    time.sleep(.02)
                 self.assertEqual(current["status"], "needs_review", current)
-                self.assertEqual(current["summary"]["encounters"][0]["reports"][0]["source_page"], 1)
+                self.assertEqual(current["summary"]["schema_version"], "legacy-json")
+                self.assertEqual(current["summary"]["events"][0]["investigations"][0]["source"]["source_page"], 1)
                 approved = client.post(f"/api/patients/213862/summary/{started.json()['id']}/approve", headers=headers)
                 self.assertEqual(approved.status_code, 200)
                 self.assertEqual(client.get("/api/patients/213862/summary").json()["status"], "approved")

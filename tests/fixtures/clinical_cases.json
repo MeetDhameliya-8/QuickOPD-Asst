@@ -1,0 +1,537 @@
+{
+  "ibd": {
+    "schema_version": "2.0",
+    "identity": {
+      "registration_number": "900001",
+      "name": null,
+      "age": null,
+      "sex": null,
+      "status": "matched_in_document",
+      "source": {
+        "source_file": "REG_900001_Synthetic.pdf",
+        "source_page": 1,
+        "source_excerpt": "Reg. No. 900001"
+      }
+    },
+    "record_period": {
+      "start": "2026-01-15",
+      "end": "2026-03-15"
+    },
+    "snapshot": [
+      {
+        "text": "Ulcerative colitis",
+        "date": "2026-01-15",
+        "source": {
+          "source_file": "REG_900001_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "Ulcerative colitis"
+        }
+      }
+    ],
+    "diagnoses": [
+      {
+        "text": "Ulcerative colitis",
+        "date": "2026-01-15",
+        "source": {
+          "source_file": "REG_900001_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "Ulcerative colitis"
+        }
+      }
+    ],
+    "latest_status": {
+      "text": "Documented follow-up pending",
+      "date": "2026-01-15",
+      "source": {
+        "source_file": "REG_900001_Synthetic.pdf",
+        "source_page": 1,
+        "source_excerpt": "Documented follow-up pending"
+      }
+    },
+    "events": [
+      {
+        "event_date": "2026-01-15",
+        "event_type": "OPD consultation",
+        "assessment": [
+          {
+            "text": "Ulcerative colitis",
+            "date": "2026-01-15",
+            "source": {
+              "source_file": "REG_900001_Synthetic.pdf",
+              "source_page": 1,
+              "source_excerpt": "Ulcerative colitis"
+            }
+          }
+        ]
+      },
+      {
+        "event_date": "2026-03-15",
+        "event_type": "Follow-up",
+        "assessment": [
+          {
+            "text": "Symptoms improved on documented treatment",
+            "date": "2026-03-15",
+            "source": {
+              "source_file": "REG_900001_Synthetic.pdf",
+              "source_page": 1,
+              "source_excerpt": "Symptoms improved on documented treatment"
+            }
+          }
+        ]
+      }
+    ],
+    "investigations": [
+      {
+        "name": "CRP",
+        "value": "12",
+        "unit": "mg/L",
+        "measured_at": "2026-01-15",
+        "category": "Inflammatory markers",
+        "source": {
+          "source_file": "REG_900001_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "CRP 12"
+        }
+      },
+      {
+        "name": "CRP",
+        "value": "8",
+        "unit": "mg/L",
+        "measured_at": "2026-03-15",
+        "category": "Inflammatory markers",
+        "source": {
+          "source_file": "REG_900001_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "CRP 8"
+        }
+      }
+    ],
+    "medications": [
+      {
+        "name": "Mesalamine",
+        "dose": "1 g",
+        "frequency": "twice daily",
+        "prescription_date": "2026-01-15",
+        "status": "historical",
+        "source": {
+          "source_file": "REG_900001_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "Mesalamine 1 g BD"
+        }
+      }
+    ],
+    "alerts": [],
+    "completeness": {
+      "status": "complete",
+      "pages_reviewed": 1,
+      "total_pages": 1
+    }
+  },
+  "liver": {
+    "schema_version": "2.0",
+    "identity": {
+      "registration_number": "900002",
+      "name": null,
+      "age": null,
+      "sex": null,
+      "status": "matched_in_document",
+      "source": {
+        "source_file": "REG_900002_Synthetic.pdf",
+        "source_page": 1,
+        "source_excerpt": "Reg. No. 900002"
+      }
+    },
+    "record_period": {
+      "start": "2026-04-10",
+      "end": "2026-04-10"
+    },
+    "snapshot": [
+      {
+        "text": "Cirrhosis",
+        "date": "2026-04-10",
+        "source": {
+          "source_file": "REG_900002_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "Cirrhosis"
+        }
+      }
+    ],
+    "diagnoses": [
+      {
+        "text": "Cirrhosis",
+        "date": "2026-04-10",
+        "source": {
+          "source_file": "REG_900002_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "Cirrhosis"
+        }
+      }
+    ],
+    "latest_status": {
+      "text": "Documented follow-up pending",
+      "date": "2026-04-10",
+      "source": {
+        "source_file": "REG_900002_Synthetic.pdf",
+        "source_page": 1,
+        "source_excerpt": "Documented follow-up pending"
+      }
+    },
+    "events": [
+      {
+        "event_date": "2026-04-10",
+        "event_type": "Follow-up",
+        "assessment": [
+          {
+            "text": "Cirrhosis",
+            "date": "2026-04-10",
+            "source": {
+              "source_file": "REG_900002_Synthetic.pdf",
+              "source_page": 1,
+              "source_excerpt": "Cirrhosis"
+            }
+          }
+        ]
+      }
+    ],
+    "investigations": [
+      {
+        "name": "Bilirubin",
+        "value": "2.1",
+        "unit": "mg/dL",
+        "measured_at": "2026-04-10",
+        "category": "Liver function",
+        "reference_range": "0.2\u20131.2 mg/dL",
+        "interpretation": "Documented as elevated",
+        "source": {
+          "source_file": "REG_900002_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "Bilirubin 2.1 mg/dL"
+        }
+      }
+    ],
+    "medications": [],
+    "alerts": [
+      {
+        "kind": "source_reported",
+        "text": "Documented abnormal bilirubin",
+        "reason": "Physician noted elevation",
+        "date": "2026-04-10",
+        "source": {
+          "source_file": "REG_900002_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "Elevated bilirubin"
+        }
+      }
+    ],
+    "completeness": {
+      "status": "complete",
+      "pages_reviewed": 1,
+      "total_pages": 1
+    },
+    "imaging": [
+      {
+        "modality": "Ultrasound",
+        "date": "2026-04-10",
+        "findings": [
+          {
+            "text": "Synthetic liver imaging finding",
+            "date": "2026-04-10",
+            "source": {
+              "source_file": "REG_900002_Synthetic.pdf",
+              "source_page": 1,
+              "source_excerpt": "Synthetic liver imaging finding"
+            }
+          }
+        ],
+        "source": {
+          "source_file": "REG_900002_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "US abdomen"
+        }
+      }
+    ]
+  },
+  "viral": {
+    "schema_version": "2.0",
+    "identity": {
+      "registration_number": "900003",
+      "name": null,
+      "age": null,
+      "sex": null,
+      "status": "matched_in_document",
+      "source": {
+        "source_file": "REG_900003_Synthetic.pdf",
+        "source_page": 1,
+        "source_excerpt": "Reg. No. 900003"
+      }
+    },
+    "record_period": {
+      "start": "2026-05-11",
+      "end": "2026-05-11"
+    },
+    "snapshot": [
+      {
+        "text": "Chronic hepatitis B",
+        "date": "2026-05-11",
+        "source": {
+          "source_file": "REG_900003_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "Chronic hepatitis B"
+        }
+      }
+    ],
+    "diagnoses": [
+      {
+        "text": "Chronic hepatitis B",
+        "date": "2026-05-11",
+        "source": {
+          "source_file": "REG_900003_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "Chronic hepatitis B"
+        }
+      }
+    ],
+    "latest_status": {
+      "text": "Documented follow-up pending",
+      "date": "2026-05-11",
+      "source": {
+        "source_file": "REG_900003_Synthetic.pdf",
+        "source_page": 1,
+        "source_excerpt": "Documented follow-up pending"
+      }
+    },
+    "events": [
+      {
+        "event_date": "2026-05-11",
+        "event_type": "Laboratory investigation",
+        "assessment": [
+          {
+            "text": "Chronic hepatitis B",
+            "date": "2026-05-11",
+            "source": {
+              "source_file": "REG_900003_Synthetic.pdf",
+              "source_page": 1,
+              "source_excerpt": "Chronic hepatitis B"
+            }
+          }
+        ]
+      }
+    ],
+    "investigations": [
+      {
+        "name": "HBV DNA",
+        "value": "Detected",
+        "unit": null,
+        "measured_at": "2026-05-11",
+        "category": "Viral markers",
+        "source": {
+          "source_file": "REG_900003_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "HBV DNA detected"
+        }
+      },
+      {
+        "name": "ALT",
+        "value": "55",
+        "unit": "U/L",
+        "measured_at": "2026-05-11",
+        "category": "Liver function",
+        "source": {
+          "source_file": "REG_900003_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "ALT 55 U/L"
+        }
+      }
+    ],
+    "medications": [],
+    "alerts": [],
+    "completeness": {
+      "status": "complete",
+      "pages_reviewed": 1,
+      "total_pages": 1
+    }
+  },
+  "pancreas": {
+    "schema_version": "2.0",
+    "identity": {
+      "registration_number": "900004",
+      "name": null,
+      "age": null,
+      "sex": null,
+      "status": "matched_in_document",
+      "source": {
+        "source_file": "REG_900004_Synthetic.pdf",
+        "source_page": 1,
+        "source_excerpt": "Reg. No. 900004"
+      }
+    },
+    "record_period": {
+      "start": "2026-06-12",
+      "end": "2026-06-12"
+    },
+    "snapshot": [
+      {
+        "text": "Chronic pancreatitis",
+        "date": "2026-06-12",
+        "source": {
+          "source_file": "REG_900004_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "Chronic pancreatitis"
+        }
+      }
+    ],
+    "diagnoses": [
+      {
+        "text": "Chronic pancreatitis",
+        "date": "2026-06-12",
+        "source": {
+          "source_file": "REG_900004_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "Chronic pancreatitis"
+        }
+      }
+    ],
+    "latest_status": {
+      "text": "Documented follow-up pending",
+      "date": "2026-06-12",
+      "source": {
+        "source_file": "REG_900004_Synthetic.pdf",
+        "source_page": 1,
+        "source_excerpt": "Documented follow-up pending"
+      }
+    },
+    "events": [
+      {
+        "event_date": "2026-06-12",
+        "event_type": "Radiology investigation",
+        "assessment": [
+          {
+            "text": "Chronic pancreatitis",
+            "date": "2026-06-12",
+            "source": {
+              "source_file": "REG_900004_Synthetic.pdf",
+              "source_page": 1,
+              "source_excerpt": "Chronic pancreatitis"
+            }
+          }
+        ]
+      }
+    ],
+    "investigations": [],
+    "medications": [
+      {
+        "name": "Pancreatic enzyme preparation",
+        "status": "latest_documented",
+        "prescription_date": "2026-06-12",
+        "source": {
+          "source_file": "REG_900004_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "Enzyme preparation prescribed"
+        }
+      }
+    ],
+    "alerts": [],
+    "completeness": {
+      "status": "complete",
+      "pages_reviewed": 1,
+      "total_pages": 1
+    },
+    "imaging": [
+      {
+        "modality": "CT",
+        "date": "2026-06-12",
+        "findings": [
+          {
+            "text": "Synthetic pancreatic imaging finding",
+            "date": "2026-06-12",
+            "source": {
+              "source_file": "REG_900004_Synthetic.pdf",
+              "source_page": 1,
+              "source_excerpt": "Synthetic pancreatic imaging finding"
+            }
+          }
+        ],
+        "source": {
+          "source_file": "REG_900004_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "CT abdomen"
+        }
+      }
+    ]
+  },
+  "general": {
+    "schema_version": "2.0",
+    "identity": {
+      "registration_number": "900005",
+      "name": null,
+      "age": null,
+      "sex": null,
+      "status": "matched_in_document",
+      "source": {
+        "source_file": "REG_900005_Synthetic.pdf",
+        "source_page": 1,
+        "source_excerpt": "Reg. No. 900005"
+      }
+    },
+    "record_period": {
+      "start": "2026-07-13",
+      "end": "2026-07-13"
+    },
+    "snapshot": [
+      {
+        "text": "Type 2 diabetes mellitus",
+        "date": "2026-07-13",
+        "source": {
+          "source_file": "REG_900005_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "Type 2 diabetes mellitus"
+        }
+      }
+    ],
+    "diagnoses": [
+      {
+        "text": "Type 2 diabetes mellitus",
+        "date": "2026-07-13",
+        "source": {
+          "source_file": "REG_900005_Synthetic.pdf",
+          "source_page": 1,
+          "source_excerpt": "Type 2 diabetes mellitus"
+        }
+      }
+    ],
+    "latest_status": {
+      "text": "Documented follow-up pending",
+      "date": "2026-07-13",
+      "source": {
+        "source_file": "REG_900005_Synthetic.pdf",
+        "source_page": 1,
+        "source_excerpt": "Documented follow-up pending"
+      }
+    },
+    "events": [
+      {
+        "event_date": "2026-07-13",
+        "event_type": "OPD consultation",
+        "assessment": [
+          {
+            "text": "Type 2 diabetes mellitus",
+            "date": "2026-07-13",
+            "source": {
+              "source_file": "REG_900005_Synthetic.pdf",
+              "source_page": 1,
+              "source_excerpt": "Type 2 diabetes mellitus"
+            }
+          }
+        ]
+      }
+    ],
+    "investigations": [],
+    "medications": [],
+    "alerts": [],
+    "completeness": {
+      "status": "complete",
+      "pages_reviewed": 1,
+      "total_pages": 1
+    }
+  }
+}

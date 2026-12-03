@@ -84,7 +84,12 @@ class PatientMemoryTests(unittest.TestCase):
         self.post("/api/patients", {"registration": "213862"})
         external = Path(self.tmp.name) / "outside.pdf"
         external.write_bytes(b"%PDF-1.4\n")
-        (self.pdf_folder / "213862.pdf").symlink_to(external)
+        try:
+            (self.pdf_folder / "213862.pdf").symlink_to(external)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                self.skipTest("Windows symlink privilege is unavailable")
+            raise
         self.assertEqual(self.client.get("/api/patients/213862/pdf").status_code, 404)
 
 

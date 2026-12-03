@@ -19,7 +19,8 @@ from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
 
-from .clinical import parse_clinical_json
+from .clinical import parse_clinical_response
+from .clinical_v2 import ClinicalResponseError, load_stored_summary
 from .gpt_browser import extract_with_browser
 from .indexing import inspect_pdf
 from .inbox import MetaMessenger, SimulatedMessenger, register_inbox
@@ -188,6 +189,13 @@ def create_app(db_path: Path | None = None, pdf_directory: Path | None = None, s
 
     app = FastAPI(title="Patient Memory Admin", docs_url=None, redoc_url=None)
 
+    @app.middleware("http")
+    async def private_api_responses(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     def require_admin(session: Annotated[str | None, Cookie(alias="pm_session")] = None) -> sqlite3.Row:
         if not session:
             raise HTTPException(401, "Sign in required")
@@ -209,6 +217,16 @@ def create_app(db_path: Path | None = None, pdf_directory: Path | None = None, s
     @app.get("/", response_class=HTMLResponse)
     def homepage():
         return (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+
+    @app.get("/assets/clinical.css")
+    def clinical_css():
+        return FileResponse(ROOT / "frontend" / "clinical.css", media_type="text/css",
+                            headers={"Cache-Control": "no-store"})
+
+    @app.get("/assets/clinical.js")
+    def clinical_js():
+        return FileResponse(ROOT / "frontend" / "clinical.js", media_type="text/javascript",
+                            headers={"Cache-Control": "no-store"})
 
     @app.get("/api/setup-status")
     def setup_status():
@@ -427,18 +445,23 @@ def create_app(db_path: Path | None = None, pdf_directory: Path | None = None, s
 
     def process_summary(job_id: str, registration: str, path: Path, expected_hash: str, page_count: int):
         try:
+            with connection() as conn:
+                conn.execute("UPDATE summary_jobs SET status='processing' WHERE id=?", (job_id,))
             raw = extractor(path, registration, page_count)
-            summary = parse_clinical_json(raw, registration, page_count)
+            with connection() as conn:
+                conn.execute("UPDATE summary_jobs SET status='validating' WHERE id=?", (job_id,))
+            summary = parse_clinical_response(raw, registration, page_count, [path.name])
             if file_sha256(path) != expected_hash:
                 raise ValueError("PDF changed during processing; start a new job")
             with connection() as conn:
-                conn.execute("UPDATE summary_jobs SET status='needs_review',summary_json=? WHERE id=?",
-                             (json.dumps(summary, ensure_ascii=False), job_id))
+                status = "identity_conflict" if summary.get("identity", {}).get("status") == "conflict" else "needs_review"
+                conn.execute("UPDATE summary_jobs SET status=?,summary_json=? WHERE id=?",
+                             (status, json.dumps(summary, ensure_ascii=False), job_id))
         except Exception as exc:
             # Avoid persisting patient content, tokens or browser internals in error messages.
             error = "GPT processing or validation failed; inspect local worker and retry"
-            if isinstance(exc, ValueError):
-                error = "Structured output failed validation or source file changed"
+            if isinstance(exc, (ClinicalResponseError, ValueError)):
+                error = str(exc)[:220]
             with connection() as conn:
                 conn.execute("UPDATE summary_jobs SET status='failed',error_message=? WHERE id=?", (error, job_id))
 
@@ -459,15 +482,15 @@ def create_app(db_path: Path | None = None, pdf_directory: Path | None = None, s
             raise HTTPException(422, "PDF must contain 1 to 300 pages")
         digest = file_sha256(path)
         with connection() as conn:
-            active = conn.execute("SELECT id FROM summary_jobs WHERE registration=? AND status='processing'", (registration,)).fetchone()
+            active = conn.execute("SELECT id FROM summary_jobs WHERE registration=? AND status IN ('queued','processing','validating')", (registration,)).fetchone()
             if active:
                 raise HTTPException(409, "A summary job is already processing for this patient")
             job_id = secrets.token_hex(16)
             conn.execute("""INSERT INTO summary_jobs
               (id,registration,pdf_sha256,page_count,status,created_by,created_at)
-              VALUES (?,?,?,?,?,?,?)""", (job_id, registration, digest, page_count, "processing", admin["id"], int(time.time())))
+              VALUES (?,?,?,?,?,?,?)""", (job_id, registration, digest, page_count, "queued", admin["id"], int(time.time())))
         executor.submit(process_summary, job_id, registration, path, digest, page_count)
-        return {"id": job_id, "status": "processing"}
+        return {"id": job_id, "status": "queued"}
 
     @app.get("/api/patients/{registration}/summary")
     def latest_summary(registration: str, admin=Depends(require_admin)):
@@ -477,10 +500,13 @@ def create_app(db_path: Path | None = None, pdf_directory: Path | None = None, s
             row = conn.execute("SELECT * FROM summary_jobs WHERE registration=? ORDER BY created_at DESC,rowid DESC LIMIT 1", (registration,)).fetchone()
         if not row:
             return {"status": "not_started", "summary": None}
-        current_hash = file_sha256(patient_pdf(registration))
+        path = patient_pdf(registration)
+        current_hash = file_sha256(path)
         stale = current_hash != row["pdf_sha256"]
         return {"id": row["id"], "status": "stale" if stale else row["status"],
-                "summary": json.loads(row["summary_json"]) if row["summary_json"] else None,
+                "summary": (load_stored_summary(row["summary_json"], registration,
+                                                path.name, row["page_count"])
+                            if row["summary_json"] and not stale else None),
                 "error": row["error_message"], "reviewed_at": row["reviewed_at"]}
 
     @app.post("/api/patients/{registration}/summary/{job_id}/approve")
@@ -488,11 +514,15 @@ def create_app(db_path: Path | None = None, pdf_directory: Path | None = None, s
         check_origin(request)
         path = patient_pdf(registration)
         with connection() as conn:
-            row = conn.execute("SELECT status,pdf_sha256 FROM summary_jobs WHERE id=? AND registration=?", (job_id, registration)).fetchone()
+            row = conn.execute("SELECT status,pdf_sha256,summary_json,page_count FROM summary_jobs WHERE id=? AND registration=?", (job_id, registration)).fetchone()
             if not row:
                 raise HTTPException(404, "Summary job not found")
             if row["status"] != "needs_review":
                 raise HTTPException(409, "Only a pending-review summary may be approved")
+            normalized = (load_stored_summary(row["summary_json"], registration, path.name,
+                                              row["page_count"]) if row["summary_json"] else {})
+            if normalized.get("schema_version") not in ("1.0", "2.0", "legacy-json"):
+                raise HTTPException(409, "This history requires regeneration before approval")
             if file_sha256(path) != row["pdf_sha256"]:
                 raise HTTPException(409, "Source PDF changed; regenerate summary")
             conn.execute("UPDATE summary_jobs SET status='approved',reviewed_by=?,reviewed_at=? WHERE id=?",

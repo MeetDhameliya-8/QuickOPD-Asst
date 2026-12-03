@@ -1,6 +1,7 @@
 import tempfile
 import time
 import unittest
+import shutil
 from pathlib import Path
 
 import fitz
@@ -34,6 +35,8 @@ class IndexTests(unittest.TestCase):
         self.assertEqual(registration_candidates("Random 112810"), set())
 
     def test_native_and_scanned_ocr(self):
+        if not shutil.which("tesseract"):
+            self.skipTest("Tesseract is not installed on PATH")
         with tempfile.TemporaryDirectory() as directory:
             native = Path(directory) / "Scan2026-08-20_112810.pdf"
             image = Path(directory) / "Scan2026-08-21_999999.pdf"

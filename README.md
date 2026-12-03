@@ -36,10 +36,12 @@ Copy-Item .env.example .env
 Open `.env` and replace `ADMIN_SETUP_KEY` with your own long random value (at least 20 characters). Keep the `.env` private. Do not reuse a password. `PDF_DIRECTORY` defaults to `patient_pdfs` and `DATABASE_PATH` defaults to `data/patient_memory.db`.
 
 ```powershell
-python -m uvicorn patient_memory.main:app --host 127.0.0.1 --port 8000
+python -m uvicorn patient_memory.main:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
 Open **http://127.0.0.1:8000**. Select **Sign up**, enter the setup key once to create your administrator account, then sign in.
+
+The `--no-access-log` flag prevents Uvicorn from printing patient registration numbers and filenames from request URLs.
 
 Place a **non-sensitive test PDF** in `patient_pdfs`, named either `213862.pdf` or `REG_213862_2026-01-05_Test.pdf`. Search for `213862`, select the matching file, and click **View PDF**. Viewing and selected-file history do not require a patient registry entry.
 
@@ -62,24 +64,21 @@ This is an experimental browser-automation integration. It is OFF by default. On
 6. Tick the explicit external-processing authorization checkbox, then click **Generate history with GPT**.
 7. Wait for status **Needs review**. Examine the PDF page citations, dates, medication entries and uncertainties. Only then select **Mark clinically reviewed and approve**.
 
-The app uses one background Playwright worker and a new tab in the Chrome context. It attaches the selected PDF, waits for the filename to appear in the composer, fills the clinical JSON prompt, waits for the Send button, clicks Send, confirms the message appeared, and waits until the assistant has stopped generating and its reply is stable. It then validates the JSON and page citations. This browser flow follows GS007's upload-and-message pattern, while using QuickOPD's own clinical prompt and review rules. ChatGPT's web UI can change, so selectors may require maintenance. Failures stay in the job record; they do not silently become approved summaries.
+The app uses one background Playwright worker and a new tab in the Chrome context. It attaches the selected PDF, waits for the filename to appear in the composer, fills the clinician's v1.0 clinical JSON prompt, waits for the Send button, clicks Send, confirms the message appeared, and waits until the assistant has stopped generating and its reply is stable. It then validates patient identity, JSON structure, source filenames and physical PDF page citations. ChatGPT's web UI can change, so selectors may require maintenance. Failures stay in the job record; they do not silently become approved summaries.
+
+### Adaptive clinical workspace
+
+New jobs request `schema_version: "1.0"` JSON with patient, clinical snapshot, diagnoses, latest status, clinical timeline, clinical sections, doctor attention, follow-up, uncertainties and extraction status. The server validates the core structure, patient identity, and cited physical PDF pages before review. The dashboard displays whichever sections the response populated. Earlier v2.0 histories remain readable with their existing adaptive layout and trends. Source links open the authenticated PDF on the cited page.
+
+The selected PDF's summary jobs are retained as versions. **Previous history versions** lets a signed-in doctor inspect older results without overwriting an approved result. New jobs pass through queued, processing, validating and needs-review states. Identity conflicts are isolated and cannot be approved. A changed PDF makes prior history stale. Existing Markdown summaries remain in the database and appear in a collapsed legacy viewer with a warning; regenerate them to get the structured dashboard. A newly returned Markdown response now fails validation.
+
+The application does not independently prove patient identity or clinical correctness. The user must verify the PDF belongs to the registration and review every clinical finding before approval. A latest documented prescription does not establish current medication use. The OCR index remains available separately, and a matching verified OCR record with a conflicting registration blocks a new summary job.
 
 The summary is stored as JSON inside the local SQLite database, which is **not encrypted**. This is suitable only for synthetic data during development. Production clinical records require encryption, access logs, retention rules, backup procedures, and institutional approval.
 
-## OCR indexing of Brother scanner PDFs
+## Optional OCR indexing API
 
-The scanner creates filenames such as `Scan2026-08-20_112810.pdf`. The numeric filename suffix **is not the registration number**. The indexer searches for printed labels such as `Reg.No.: 92427` on each page.
-
-1. Install [Tesseract OCR for Windows](https://github.com/UB-Mannheim/tesseract/wiki) with English language support, and ensure `tesseract.exe` is on PATH.
-2. Put a few **synthetic test PDFs** into `patient_pdfs`. Keep their original scanner-style filenames.
-3. Run the app, sign in and select **Index local PDF folder**.
-4. Search in **Scanned PDF identity index** using the *actual registration number* from inside the PDF.
-5. Open each candidate PDF, verify the printed registration number, then click **Verify registration**.
-6. Documents showing several registration numbers or unreadable pages remain in the review queue; do not approve mixed-patient files as one record.
-
-Re-running the indexer skips unchanged files by checksum. Replacing a PDF invalidates the earlier verification until review. Duplicate file bytes are marked as duplicates. This initial implementation indexes **local PDFs only**; Drive sync is deferred until OAuth access is configured.
-
-**Current limitation:** the scanned-PDF identity index and selected-file clinical history are separate. The history workflow uses the file selected by its name in the local source; it does not yet use the index's verified identity or support Drive PDFs. Staff must confirm the PDF belongs to the intended patient before authorizing external processing.
+The OCR index routes remain available for future scanner workflows, but the dashboard no longer shows the separate scanned-PDF index panel. The selected-file history uses the chosen local PDF and does not independently verify its registration number. Staff must confirm the PDF belongs to the intended patient before authorizing external processing.
 
 ## Important rules
 
@@ -96,7 +95,10 @@ Re-running the indexer skips unchanged files by checksum. Replacing a PDF invali
 
 ```powershell
 python -m unittest discover -s tests -v
+node tests/test_clinical_ui.js
 ```
+
+The browser test uses synthetic records and requires Playwright Chromium. The raster OCR test requires Tesseract on PATH. Windows symlink tests require symlink privilege or Developer Mode.
 
 ## Later Google Drive integration
 

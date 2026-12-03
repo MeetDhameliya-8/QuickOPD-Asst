@@ -11,7 +11,8 @@ from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel
 from pypdf import PdfReader
 
-from .clinical import parse_clinical_json
+from .clinical import parse_clinical_response
+from .clinical_v2 import ClinicalResponseError, load_stored_summary
 from .gpt_browser import BrowserProcessingError
 from .sources import MAX_FILE_BYTES, MAX_FILE_MB
 
@@ -43,6 +44,16 @@ def register_source_history(app, connection, require_admin, check_origin, source
                 ON source_summary_jobs(registration, file_id, created_at);
         """)
 
+    def recover_interrupted_jobs():
+        # The single-process executor cannot resume jobs left by a stopped server.
+        # Run at server startup, not at module import (which tests also perform).
+        with connection() as conn:
+            conn.execute("""UPDATE source_summary_jobs
+                SET status='failed', error_message='Processing was interrupted when the server stopped; retry this PDF'
+                WHERE status IN ('queued','processing','validating')""")
+
+    app.router.add_event_handler("startup", recover_interrupted_jobs)
+
     def selected_pdf(registration: str, file_id: str) -> tuple[Path, str]:
         if source.kind != "local":
             raise HTTPException(422, "Clinical history currently supports local PDFs only")
@@ -65,23 +76,23 @@ def register_source_history(app, connection, require_admin, check_origin, source
 
     def process(job_id: str, registration: str, path: Path, expected_hash: str, page_count: int):
         try:
+            with connection() as conn:
+                conn.execute("UPDATE source_summary_jobs SET status='processing' WHERE id=?", (job_id,))
             if digest(path) != expected_hash:
                 raise ValueError("PDF changed before processing")
             raw = extractor(path, registration, page_count)
-            summary = parse_clinical_json(raw, registration, page_count)
-            citations = list(summary["alerts"])
-            for encounter in summary["encounters"]:
-                for key in ("reports", "clinical_findings", "prescriptions", "follow_up"):
-                    citations.extend(encounter[key])
-            if any(item["source_file"] not in (None, path.name) for item in citations):
-                raise ValueError("Summary cites a different PDF")
+            with connection() as conn:
+                conn.execute("UPDATE source_summary_jobs SET status='validating' WHERE id=?", (job_id,))
+            summary = parse_clinical_response(raw, registration, page_count, [path.name])
             if digest(path) != expected_hash:
                 raise ValueError("PDF changed during processing")
             with connection() as conn:
-                conn.execute("UPDATE source_summary_jobs SET status='needs_review',summary_json=? WHERE id=?",
-                             (json.dumps(summary, ensure_ascii=False), job_id))
+                status = "identity_conflict" if summary.get("identity", {}).get("status") == "conflict" else "needs_review"
+                conn.execute("UPDATE source_summary_jobs SET status=?,summary_json=? WHERE id=?",
+                             (status, json.dumps(summary, ensure_ascii=False), job_id))
         except Exception as exc:
-            error = ("Structured output failed validation or source file changed" if isinstance(exc, ValueError)
+            error = (str(exc)[:220] if isinstance(exc, ClinicalResponseError)
+                     else str(exc)[:220] if isinstance(exc, ValueError)
                      else str(exc) if isinstance(exc, BrowserProcessingError)
                      else f"GPT processing failed ({type(exc).__name__}); inspect the local worker and retry")
             with connection() as conn:
@@ -97,6 +108,13 @@ def register_source_history(app, connection, require_admin, check_origin, source
         if payload.confirm_external_processing is not True:
             raise HTTPException(422, "Explicit confirmation of authorized external processing is required")
         path, filename = selected_pdf(registration, file_id)
+        with connection() as conn:
+            indexed = conn.execute("SELECT status,verified_registration,checksum FROM indexed_documents "
+                                   "WHERE filename=?", (filename,)).fetchone()
+        if indexed and indexed["checksum"] == digest(path):
+            if indexed["status"] == "conflict" or (indexed["verified_registration"] and
+                    indexed["verified_registration"] != registration):
+                raise HTTPException(409, "Indexed PDF identity conflicts with this registration")
         try:
             page_count = len(PdfReader(str(path), strict=False).pages)
         except Exception:
@@ -106,16 +124,16 @@ def register_source_history(app, connection, require_admin, check_origin, source
         expected_hash = digest(path)
         with connection() as conn:
             active = conn.execute("SELECT id FROM source_summary_jobs WHERE registration=? AND file_id=? "
-                                  "AND status='processing'", (registration, file_id)).fetchone()
+                                  "AND status IN ('queued','processing','validating')", (registration, file_id)).fetchone()
             if active:
                 raise HTTPException(409, "A summary job is already processing for this PDF")
             job_id = secrets.token_hex(16)
             conn.execute("""INSERT INTO source_summary_jobs
                 (id,registration,file_id,filename,pdf_sha256,page_count,status,created_by,created_at)
-                VALUES (?,?,?,?,?,?,'processing',?,?)""",
+                VALUES (?,?,?,?,?,?,'queued',?,?)""",
                 (job_id, registration, file_id, filename, expected_hash, page_count, admin["id"], int(time.time())))
         executor.submit(process, job_id, registration, path, expected_hash, page_count)
-        return {"id": job_id, "status": "processing"}
+        return {"id": job_id, "status": "queued"}
 
     @app.get("/api/source/files/{file_id}/summary")
     def latest_summary(file_id: str, registration: str, admin=Depends(require_admin)):
@@ -127,23 +145,61 @@ def register_source_history(app, connection, require_admin, check_origin, source
             return {"status": "not_started", "summary": None, "filename": filename,
                     "processing_enabled": processing_enabled}
         stale = digest(path) != row["pdf_sha256"]
+        normalized = (load_stored_summary(row["summary_json"], registration,
+                                          filename, row["page_count"])
+                      if row["summary_json"] and not stale else None)
         return {"id": row["id"], "status": "stale" if stale else row["status"], "filename": filename,
                 "processing_enabled": processing_enabled,
-                "summary": json.loads(row["summary_json"]) if row["summary_json"] and not stale else None,
+                "summary": normalized,
                 "error": row["error_message"], "reviewed_at": row["reviewed_at"]}
+
+    @app.get("/api/source/files/{file_id}/summary-versions")
+    def summary_versions(file_id: str, registration: str, admin=Depends(require_admin)):
+        path, filename = selected_pdf(registration, file_id)
+        current_hash = digest(path)
+        with connection() as conn:
+            rows = conn.execute("SELECT id,status,summary_json,pdf_sha256,page_count,created_at,reviewed_at "
+                                "FROM source_summary_jobs WHERE registration=? AND file_id=? "
+                                "ORDER BY created_at DESC,rowid DESC LIMIT 50",
+                                (registration, file_id)).fetchall()
+        return {"versions": [{"id": row["id"], "status": "stale" if row["pdf_sha256"] != current_hash
+                              else row["status"], "schema_version":
+                              (load_stored_summary(row["summary_json"], registration,
+                                                   filename, row["page_count"]).get("schema_version") or "legacy")
+                              if row["summary_json"] else None, "created_at": row["created_at"],
+                              "reviewed_at": row["reviewed_at"]} for row in rows]}
+
+    @app.get("/api/source/files/{file_id}/summary-versions/{job_id}")
+    def summary_version(file_id: str, job_id: str, registration: str, admin=Depends(require_admin)):
+        path, filename = selected_pdf(registration, file_id)
+        with connection() as conn:
+            row = conn.execute("SELECT * FROM source_summary_jobs WHERE registration=? AND file_id=? AND id=?",
+                               (registration, file_id, job_id)).fetchone()
+        if not row:
+            raise HTTPException(404, "Summary version not found")
+        stale = digest(path) != row["pdf_sha256"]
+        return {"id": job_id, "status": "stale" if stale else row["status"],
+                "summary": (load_stored_summary(row["summary_json"], registration,
+                                                filename, row["page_count"])
+                            if row["summary_json"] and not stale else None),
+                "created_at": row["created_at"], "reviewed_at": row["reviewed_at"]}
 
     @app.post("/api/source/files/{file_id}/summary/{job_id}/approve")
     def approve(file_id: str, job_id: str, registration: str, request: Request, admin=Depends(require_admin)):
         check_origin(request)
         path, _ = selected_pdf(registration, file_id)
         with connection() as conn:
-            row = conn.execute("SELECT status,pdf_sha256 FROM source_summary_jobs "
+            row = conn.execute("SELECT status,pdf_sha256,summary_json,page_count FROM source_summary_jobs "
                                "WHERE id=? AND registration=? AND file_id=?",
                                (job_id, registration, file_id)).fetchone()
             if not row:
                 raise HTTPException(404, "Summary job not found for this PDF")
             if row["status"] != "needs_review":
                 raise HTTPException(409, "Only a pending-review summary may be approved")
+            normalized = (load_stored_summary(row["summary_json"], registration, path.name,
+                                              row["page_count"]) if row["summary_json"] else {})
+            if normalized.get("schema_version") not in ("1.0", "2.0", "legacy-json"):
+                raise HTTPException(409, "This history requires regeneration before approval")
             if digest(path) != row["pdf_sha256"]:
                 raise HTTPException(409, "Source PDF changed; regenerate summary")
             conn.execute("UPDATE source_summary_jobs SET status='approved',reviewed_by=?,reviewed_at=? WHERE id=?",
