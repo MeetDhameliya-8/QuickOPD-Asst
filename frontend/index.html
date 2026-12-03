@@ -54,7 +54,7 @@ const clinical=document.createElement('section');clinical.className='card clinic
 document.querySelector('.main').appendChild(clinical);
 let summaryTimer=null;
 function clearSummary(){if(summaryTimer){clearInterval(summaryTimer);summaryTimer=null;}$('summaryBody').replaceChildren();$('summaryVersions').classList.add('hidden');$('summaryVersionList').replaceChildren();$('summaryStatus').textContent='Select a local PDF first.';$('approveSummary').classList.add('hidden');$('approveSummary').dataset.job=''}
-function renderSummary(summary,status){ClinicalUI.render($('summaryBody'),summary,{registration:currentRegistration,status})}
+function renderSummary(summary,status){ClinicalUI.render($('summaryBody'),summary,{registration:currentRegistration,status,filename:currentPdfName})}
 async function loadVersions(){
  if(!selectedPdfForHistory())return;
  const fileId=currentFileId,reg=currentRegistration;

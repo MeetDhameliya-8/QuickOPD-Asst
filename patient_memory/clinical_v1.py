@@ -35,12 +35,14 @@ Return only valid JSON with the following core structure:
   "doctor_attention": [],
   "follow_up": [],
   "uncertainties": [],
-  "extraction_status": ""
+  "extraction_status": {"status": "", "requires_manual_review": true,
+                        "ready_for_doctor_dashboard": false, "ready_for_database_merge": false}
 }
 
 Keep the top-level structure consistent, but dynamically populate clinical sections according to the available information. Use structured objects and arrays rather than lengthy text. Use null or empty arrays for unavailable information.
 
-Include source PDF page references for clinically significant findings. Clearly distinguish documented facts from AI interpretation.
+Include source PDF page references for clinically significant findings, including source_pages arrays where several pages support one finding. Clearly distinguish documented facts from AI interpretation.
+When the filename, requested registration, and internal document identity disagree, set patient.identity_verification.status to filename_identity_mismatch, explain both identities, and set safe_to_assign_to_requested_patient to false. Record unrelated patient pages separately. Mark ready_for_doctor_dashboard and ready_for_database_merge false; never combine their findings with the requested patient's chart.
 
 Return JSON only, without Markdown or additional commentary.
 """
@@ -57,7 +59,7 @@ _REQUIRED = {
     "patient": dict, "clinical_snapshot": str, "diagnoses": list,
     "latest_status": dict, "clinical_timeline": list, "clinical_sections": list,
     "doctor_attention": list, "follow_up": list, "uncertainties": list,
-    "extraction_status": str,
+    "extraction_status": (str, dict),
 }
 _REG_KEYS = ("registration_number", "registration", "registration_id", "hospital_registration_number")
 
@@ -73,7 +75,18 @@ def validate_v1(obj: dict, registration: str, page_count: int,
     result = deepcopy(obj)
     patient = result["patient"]
     printed_reg = next((str(patient[key]).strip() for key in _REG_KEYS if patient.get(key)), None)
-    explicit_conflict = patient.get("identity_conflict") is True or patient.get("identity_status") == "conflict"
+    verification = patient.get("identity_verification")
+    if verification is not None and not isinstance(verification, dict):
+        raise ClinicalResponseError("Clinical JSON field error: patient.identity_verification")
+    verification = verification or {}
+    extraction = result["extraction_status"] if isinstance(result["extraction_status"], dict) else {}
+    explicit_conflict = (patient.get("identity_conflict") is True or patient.get("identity_status") == "conflict"
+        or verification.get("status") in ("filename_identity_mismatch", "conflict")
+        or verification.get("filename_matches_document") is False
+        or verification.get("safe_to_assign_to_requested_patient") is False
+        or extraction.get("identity_verified_for_requested_patient") is False
+        or extraction.get("identity_verification_status") in ("failed_filename_match", "conflict")
+        or extraction.get("multiple_patient_records_detected") is True)
     conflict = explicit_conflict or bool(printed_reg and printed_reg != registration)
     status = "conflict" if conflict else "unverified"
     result["identity"] = {"registration_number": registration, "status": status,
@@ -97,6 +110,19 @@ def validate_v1(obj: dict, registration: str, page_count: int,
                     value["source_page"] = value["page"]
             if "source_page" in value and "source_file" not in value:
                 value["source_file"] = value.get("filename") or value.get("file") or only_file
+            if "source_pages" in value:
+                pages = value["source_pages"]
+                if not isinstance(pages, list) or any(
+                    isinstance(page, bool) or not isinstance(page, int) or not 1 <= page <= page_count
+                    for page in pages
+                ):
+                    raise ClinicalResponseError("Clinical JSON source_pages contains a page outside the uploaded PDF")
+                source_file = value.get("source_file") or only_file
+                if allowed_files and source_file not in allowed_files:
+                    raise ClinicalResponseError("Clinical JSON cites a document outside the selected source")
+                if source_file:
+                    value["source_file"] = source_file
+                citation_count += len(pages)
             if "source_page" in value and "source_excerpt" not in value and "excerpt" in value:
                 value["source_excerpt"] = value["excerpt"]
             if "source_page" in value:

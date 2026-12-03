@@ -1,5 +1,6 @@
 """Synthetic DOM checks for the ChatGPT reply adapter; no patient data or network."""
 import unittest
+import shutil
 
 from playwright.sync_api import sync_playwright
 
@@ -9,7 +10,9 @@ from patient_memory.gpt_browser import LAST_REPLY_JS, MARK_OLD_JS, NEW_USER_MSG_
 class BrowserReplyTests(unittest.TestCase):
     def test_long_prompt_and_json_reply_are_read_from_the_new_turn(self):
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=True)
+            executable = shutil.which("chromium") or shutil.which("google-chrome")
+            browser = pw.chromium.launch(headless=True,
+                                         **({"executable_path": executable} if executable else {}))
             try:
                 page = browser.new_page()
                 page.set_content('<div data-message-author-role="user">Older request</div>'

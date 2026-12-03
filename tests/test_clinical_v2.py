@@ -117,6 +117,45 @@ class ContractTests(unittest.TestCase):
 
 
 class SourceFlowTests(unittest.TestCase):
+    def test_v1_identity_mismatch_stays_unassigned_and_unapprovable(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            pdfs = root / "pdfs"
+            pdfs.mkdir()
+            filename, reg = "REG_900005_Synthetic.pdf", "900005"
+            pdf(pdfs / filename)
+            obj = {"schema_version": "1.0", "patient": {"name": "Synthetic A",
+                   "registration_number": "900006", "identity_verification": {
+                       "status": "filename_identity_mismatch",
+                       "safe_to_assign_to_requested_patient": False, "source_pages": [1]}},
+                   "clinical_snapshot": "Synthetic history", "diagnoses": [], "latest_status": {},
+                   "clinical_timeline": [], "clinical_sections": [], "doctor_attention": [],
+                   "follow_up": [], "uncertainties": [], "extraction_status": {
+                       "identity_verified_for_requested_patient": False,
+                       "ready_for_doctor_dashboard": False, "ready_for_database_merge": False}}
+            app = create_app(db_path=root / "test.db", pdf_directory=pdfs, setup_key=KEY,
+                             extractor=lambda *_: json.dumps(obj))
+            with TestClient(app) as client:
+                headers = {"Origin": "http://testserver"}
+                client.post("/api/auth/signup", headers=headers, json={"name": "Doctor",
+                    "email": "doctor@example.org", "password": "correct horse battery staple", "setup_key": KEY})
+                client.post("/api/auth/login", headers=headers, json={"email": "doctor@example.org",
+                    "password": "correct horse battery staple"})
+                base = f"/api/source/files/{filename}"
+                params = {"registration": reg}
+                started = client.post(base + "/summary-jobs", params=params, headers=headers,
+                    json={"confirm_external_processing": True})
+                self.assertEqual(started.status_code, 202, started.text)
+                for _ in range(100):
+                    current = client.get(base + "/summary", params=params).json()
+                    if current["status"] not in ("queued", "processing", "validating"):
+                        break
+                    time.sleep(.02)
+                self.assertEqual(current["status"], "identity_conflict")
+                self.assertEqual(current["summary"]["identity"]["status"], "conflict")
+                self.assertEqual(client.post(base + f"/summary/{started.json()['id']}/approve",
+                    params=params, headers=headers).status_code, 409)
+
     def test_v1_job_is_renderable_and_approvable_after_review(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

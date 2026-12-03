@@ -61,6 +61,33 @@ class ClinicalProcessingTests(unittest.TestCase):
         self.assertEqual(parse_clinical_response(json.dumps(obj), "8058337", 4, [filename])
                          ["clinical_timeline"][0]["source"]["source_page"], 2)
 
+    def test_v1_rich_json_keeps_multi_page_sources_and_identity_hold(self):
+        filename = "REG_900005_Synthetic.pdf"
+        obj = {"schema_version": "1.0",
+               "patient": {"name": "Synthetic A", "registration_number": "900006",
+                           "identity_verification": {"status": "filename_identity_mismatch",
+                               "filename_identity": "Synthetic B, registration 900005",
+                               "internal_document_identity": "Synthetic A, registration 900006",
+                               "safe_to_assign_to_requested_patient": False, "source_pages": [1]}},
+               "clinical_snapshot": "Synthetic history", "diagnoses": [{"name": "Test condition", "source_pages": [1, 2]}],
+               "latest_status": {"last_available_cbc": {"date": "2026-01-01", "hemoglobin_g_dl": 7,
+                                                         "source_pages": [2]}},
+               "clinical_timeline": [], "clinical_sections": [], "doctor_attention": [],
+               "follow_up": [], "uncertainties": [],
+               "extraction_status": {"status": "completed_with_identity_safety_block",
+                   "ready_for_doctor_dashboard": False, "ready_for_database_merge": False,
+                   "identity_verified_for_requested_patient": False}}
+        result = parse_clinical_response(json.dumps(obj), "900005", 2, [filename])
+        self.assertEqual(result["identity"]["status"], "conflict")
+        self.assertEqual(result["diagnoses"][0]["source_pages"], [1, 2])
+        self.assertEqual(result["diagnoses"][0]["source_file"], filename)
+        obj["patient"]["registration_number"] = "900005"
+        self.assertEqual(parse_clinical_response(json.dumps(obj), "900005", 2, [filename])
+                         ["identity"]["status"], "conflict")
+        obj["diagnoses"][0]["source_pages"] = [1, 3]
+        with self.assertRaises(ValueError):
+            parse_clinical_response(json.dumps(obj), "900005", 2, [filename])
+
     def test_async_job_requires_consent_then_review(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)

@@ -200,6 +200,8 @@ def register_source_history(app, connection, require_admin, check_origin, source
                                               row["page_count"]) if row["summary_json"] else {})
             if normalized.get("schema_version") not in ("1.0", "2.0", "legacy-json"):
                 raise HTTPException(409, "This history requires regeneration before approval")
+            if normalized.get("identity", {}).get("status") == "conflict":
+                raise HTTPException(409, "Patient identity conflict requires reconciliation before approval")
             if digest(path) != row["pdf_sha256"]:
                 raise HTTPException(409, "Source PDF changed; regenerate summary")
             conn.execute("UPDATE source_summary_jobs SET status='approved',reviewed_by=?,reviewed_at=? WHERE id=?",

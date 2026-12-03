@@ -32,6 +32,7 @@
     a.target = '_blank'; a.rel = 'noopener noreferrer';
     a.title = source.source_excerpt ? `Source excerpt: ${source.source_excerpt}` : 'Open original PDF page';
     add(parent, a);
+    return a;
   }
   function finding(parent, item, context) {
     const row = add(parent, el('div', 'clinical-finding'));
@@ -335,42 +336,314 @@
     return registry.filter(component => Boolean(component.visible(summary))).sort((a,b) => a.priority-b.priority);
   }
   function v1Label(key) { return key.replaceAll('_', ' ').replace(/\b\w/g, char => char.toUpperCase()); }
-  function renderV1Value(parent, value, context, depth = 0) {
-    if (value == null || value === '') return;
+  const v1Present = value => value !== null && value !== undefined && value !== '' &&
+    !(Array.isArray(value) && !value.length);
+  function v1Sources(parent, item, context) {
+    if (!item || typeof item !== 'object') return;
+    const source = item.source && typeof item.source === 'object' ? item.source : item;
+    const file = source.source_file || item.source_file || context.filename;
+    const pages = [...new Set([...array(source.source_pages), source.source_page].filter(Number.isInteger))];
+    if (!pages.length) return;
+    const wrap = add(parent, el('span', 'clinical-v1-sources'));
+    for (const page of pages) {
+      if (file) evidence(wrap, {source_file:file, source_page:page}, context).textContent = `p. ${page}`;
+      else add(wrap, el('span', 'clinical-muted', `p. ${page}`));
+    }
+  }
+  function v1Card(parent, title, wide = false) {
+    const section = add(parent, card(title));
+    if (wide) section.classList.add('clinical-wide');
+    return section;
+  }
+  function v1Detail(parent, value, context, label) {
+    if (!v1Present(value)) return;
     if (Array.isArray(value)) {
-      for (const item of value) renderV1Value(add(parent, el('div', 'clinical-detail')), item, context, depth + 1);
-      return;
+      if (label) add(parent, el('h4', '', v1Label(label)));
+      for (const item of value) v1Detail(parent, item, context);
+    } else if (typeof value === 'object') {
+      const row = add(parent, el('div', 'clinical-v1-detail'));
+      if (label) add(row, el('strong', '', v1Label(label)));
+      for (const [key, item] of Object.entries(value)) {
+        if (['source','source_file','source_page','source_pages','source_excerpt'].includes(key) || !v1Present(item)) continue;
+        v1Detail(row, item, context, key);
+      }
+      v1Sources(row, value, context);
+    } else {
+      const line = add(parent, el('div', 'clinical-v1-line'));
+      if (label) add(line, el('strong', '', `${v1Label(label)}: `));
+      add(line, el('span', '', typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value));
     }
-    if (typeof value !== 'object') { add(parent, el('p', '', value)); return; }
-    for (const [key, item] of Object.entries(value)) {
-      if (['source', 'source_file', 'source_page', 'source_excerpt'].includes(key) || item == null || item === '') continue;
-      const row = add(parent, el('div', 'clinical-detail'));
-      add(row, el('strong', '', v1Label(key) + ': '));
-      renderV1Value(row, item, context, depth + 1);
+  }
+  function v1List(parent, values) {
+    const items = array(values).filter(v1Present);
+    if (!items.length) return;
+    const list = add(parent, el('ul', 'clinical-v1-list'));
+    for (const value of items) add(list, el('li', '', typeof value === 'string' ? value : String(value)));
+  }
+  function v1Table(parent, headers, rows) {
+    const scroll = add(parent, el('div', 'clinical-table-scroll'));
+    const table = add(scroll, el('table', 'clinical-table clinical-v1-table'));
+    const head = add(table, el('thead'));
+    const tr = add(head, el('tr'));
+    for (const label of headers) add(tr, el('th', '', label));
+    const body = add(table, el('tbody'));
+    for (const cells of rows) {
+      const row = add(body, el('tr'));
+      for (const cell of cells) {
+        const td = add(row, el('td'));
+        if (typeof cell === 'function') cell(td);
+        else add(td, el('span', '', cell == null || cell === '' ? 'Not documented' : cell));
+      }
     }
-    if (value.source && typeof value.source === 'object') evidence(parent, value.source, context);
-    else if (Number.isInteger(value.source_page)) evidence(parent, value, context);
+  }
+  function v1IdentityHold(summary) {
+    const verification = summary.patient?.identity_verification || {};
+    const extraction = typeof summary.extraction_status === 'object' ? summary.extraction_status : {};
+    return summary.identity?.status === 'conflict' || verification.safe_to_assign_to_requested_patient === false ||
+      verification.filename_matches_document === false || extraction.identity_verified_for_requested_patient === false;
+  }
+  function v1Measurement(key, value) {
+    const units = [['mg_dl','mg/dL'], ['g_dl','g/dL'], ['mmol_l','mmol/L'],
+      ['iu_ml','IU/mL'], ['u_l','U/L'], ['per_ul','/µL'], ['fl','fL']];
+    let field = key, unit = '';
+    for (const [suffix, display] of units) if (field.endsWith('_' + suffix)) {
+      field = field.slice(0, -suffix.length - 1); unit = display; break;
+    }
+    const acronym = {inr:'INR', ast:'AST', alt:'ALT', alp:'ALP', ggt:'GGT', afp:'AFP',
+      wbc:'WBC', mcv:'MCV'};
+    const label = field.split('_').map(word => acronym[word] || word[0].toUpperCase() + word.slice(1)).join(' ');
+    return [label, `${value}${unit ? ' ' + unit : ''}`];
+  }
+  function renderV1LatestDetails(parent, status, context) {
+    const section = v1Card(parent, 'Latest documented status', true);
+    if (status.date) add(section, el('p', 'clinical-muted', dateLabel(status.date)));
+    if (array(status.symptoms).length) add(section, el('h4', '', 'Symptoms'));
+    v1List(section, status.symptoms);
+    if (array(status.documented_negatives).length) add(section, el('h4', '', 'Documented negatives'));
+    v1List(section, status.documented_negatives);
+    if (status.liver_status && typeof status.liver_status === 'object') {
+      add(section, el('h4', '', 'Liver status'));
+      for (const [key, value] of Object.entries(status.liver_status)) {
+        if (['source_file','source_page','source_pages'].includes(key) || !v1Present(value)) continue;
+        v1Detail(section, value, context, key);
+      }
+      v1Sources(section, status.liver_status, context);
+    }
+    for (const [title, values] of [['Latest laboratory results', status.latest_laboratory_results],
+                                   ['Last available CBC', status.last_available_cbc]]) {
+      if (!values || typeof values !== 'object') continue;
+      add(section, el('h4', '', `${title}${values.date ? ' · ' + dateLabel(values.date) : ''}`));
+      const entries = Object.entries(values).filter(([key, value]) =>
+        !['date','source_pages','source_page','source_file'].includes(key) && v1Present(value));
+      if (entries.length) v1Table(section, ['Parameter', 'Result'], entries.map(([key, value]) => v1Measurement(key, value)));
+      v1Sources(section, values, context);
+    }
+    if (status.clinical_interpretation)
+      add(section, el('p', 'clinical-v1-prose', status.clinical_interpretation));
   }
   function renderV1(container, summary, context) {
     const patient = summary.patient || {};
-    const header = add(container, el('section', 'clinical-header'));
-    add(header, el('h2', '', patient.name || `Registration ${context.registration}`));
-    add(header, el('span', 'clinical-state', statusLabels[context.status] || context.status));
-    add(container, el('p', 'clinical-review', 'Check the generated history against the original PDF before approval.'));
-    const body = add(container, el('div', 'clinical-dashboard'));
-    const headings = {
-      patient:'Patient', clinical_snapshot:'Clinical snapshot', diagnoses:'Diagnoses',
-      latest_status:'Latest documented status', clinical_timeline:'Clinical timeline',
-      clinical_sections:'Clinical sections', doctor_attention:'Doctor attention',
-      follow_up:'Follow-up', uncertainties:'Uncertainties', extraction_status:'Extraction status'
-    };
-    for (const [key, heading] of Object.entries(headings)) {
-      const value = summary[key];
-      if (value == null || value === '' || (Array.isArray(value) && !value.length) ||
-          (typeof value === 'object' && !Array.isArray(value) && !Object.keys(value).length)) continue;
-      const section = add(body, card(heading));
-      renderV1Value(section, value, context);
+    const extraction = typeof summary.extraction_status === 'object' ? summary.extraction_status : {};
+    const verification = patient.identity_verification || {};
+    const held = v1IdentityHold(summary);
+    const header = add(container, el('section', 'clinical-header clinical-v1-header'));
+    const identity = add(header, el('div'));
+    add(identity, el('div', 'clinical-eyebrow', held ? 'UNASSIGNED DOCUMENT PREVIEW' : 'PATIENT CLINICAL HISTORY'));
+    add(identity, el('h2', '', patient.name || `Registration ${context.registration}`));
+    const demographics = [patient.age ? `${patient.age} years` : null, patient.sex,
+      patient.registration_number ? `Reg. ${patient.registration_number}` : null, patient.consultant,
+      patient.hospital].filter(Boolean);
+    if (demographics.length) add(identity, el('p', 'clinical-muted', demographics.join(' · ')));
+    add(header, el('span', 'clinical-state', held ? 'Identity hold' : statusLabels[context.status] || context.status || 'Needs review'));
+    if (held) {
+      const warning = add(container, el('section', 'clinical-v1-hold'));
+      add(warning, el('h3', '', 'Patient identity conflict · Automatic linking blocked'));
+      const names = [verification.filename_identity ? `Filename: ${verification.filename_identity}` : null,
+        verification.internal_document_identity ? `Document: ${verification.internal_document_identity}` : null].filter(Boolean);
+      if (names.length) add(warning, el('p', '', names.join(' · ')));
+      else add(warning, el('p', '', summary.identity?.conflict_details || 'The extracted identity conflicts with the requested patient.'));
+      if (extraction.multiple_patient_records_detected || verification.unrelated_records_detected)
+        add(warning, el('p', '', 'Unrelated patient material was detected in the source PDF.'));
+      add(warning, el('strong', '', 'Review this extraction separately. Do not add it to a patient chart or merge it into the database.'));
+      v1Sources(warning, verification, context);
+    } else add(container, el('p', 'clinical-review', 'Check this extracted history against the original PDF before clinical approval.'));
+
+    const tabs = add(container, el('div', 'clinical-v1-tabs'));
+    tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Clinical history sections');
+    const panels = [];
+    function panel(name, title) {
+      const button = add(tabs, el('button', 'clinical-v1-tab', title));
+      button.type = 'button'; button.setAttribute('role', 'tab');
+      button.setAttribute('aria-selected', panels.length ? 'false' : 'true');
+      const target = add(container, el('section', 'clinical-v1-panel'));
+      target.setAttribute('role', 'tabpanel'); target.setAttribute('aria-label', title);
+      target.hidden = panels.length > 0;
+      panels.push({button, target});
+      button.onclick = () => { for (const tab of panels) {
+        const selected = tab.button === button;
+        tab.button.setAttribute('aria-selected', String(selected)); tab.target.hidden = !selected;
+      }};
+      return add(target, el('div', 'clinical-dashboard'));
     }
+    const overview = panel('overview', 'Overview');
+    if (v1Present(summary.clinical_snapshot)) {
+      const section = v1Card(overview, 'Clinical snapshot', true);
+      add(section, el('p', 'clinical-v1-prose', summary.clinical_snapshot));
+    }
+    const status = summary.latest_status || {};
+    const currentLabs = status.latest_laboratory_results || {};
+    const olderCbc = status.last_available_cbc || {};
+    const highlights = [
+      ['Albumin', currentLabs.albumin_g_dl, 'g/dL'], ['INR', currentLabs.inr, ''],
+      ['Bilirubin', currentLabs.total_bilirubin_mg_dl, 'mg/dL'],
+      ['Creatinine', currentLabs.creatinine_mg_dl, 'mg/dL']
+    ].filter(([,value]) => v1Present(value));
+    if (highlights.length || v1Present(olderCbc.hemoglobin_g_dl) || v1Present(olderCbc.platelets_per_ul)) {
+      const section = v1Card(overview, 'Results at a glance', true);
+      if (highlights.length) {
+        const grid = add(section, el('div', 'clinical-v1-metrics'));
+        for (const [name, value, unit] of highlights) {
+          const metric = add(grid, el('div', 'clinical-v1-metric'));
+          add(metric, el('small', 'clinical-muted', name));
+          add(metric, el('strong', '', `${value}${unit ? ' ' + unit : ''}`));
+          if (currentLabs.date) add(metric, el('small', 'clinical-muted', dateLabel(currentLabs.date)));
+        }
+      }
+      if (v1Present(olderCbc.hemoglobin_g_dl) || v1Present(olderCbc.platelets_per_ul)) {
+        const platelets = olderCbc.platelets_per_ul;
+        const values = [v1Present(olderCbc.hemoglobin_g_dl) ? `Hb ${olderCbc.hemoglobin_g_dl} g/dL` : null,
+          v1Present(platelets) ? `platelets ${typeof platelets === 'number' ? platelets.toLocaleString() : platelets}/µL` : null].filter(Boolean);
+        const missingCounts = !v1Present(currentLabs.hemoglobin_g_dl) &&
+          !v1Present(currentLabs.platelet_count_per_ul) && !v1Present(currentLabs.platelets_per_ul);
+        add(section, el('p', 'clinical-review', `Last available CBC (${dateLabel(olderCbc.date)}): ${values.join(' · ')}.${missingCounts ? ' Current counts are not documented in this extraction.' : ''}`));
+      }
+      v1Sources(section, currentLabs, context);
+      v1Sources(section, olderCbc, context);
+    }
+    if (array(summary.diagnoses).length) {
+      const section = v1Card(overview, 'Documented diagnoses');
+      for (const entry of summary.diagnoses) {
+        const diagnosis = typeof entry === 'string' ? {name:entry} : entry || {};
+        const row = add(section, el('div', 'clinical-v1-item'));
+        add(row, el('strong', '', diagnosis.name || diagnosis.text || 'Diagnosis'));
+        if (diagnosis.status) add(row, el('p', 'clinical-muted', diagnosis.status));
+        if (diagnosis.etiology) add(row, el('p', 'clinical-muted', `Etiology: ${diagnosis.etiology}`));
+        if (diagnosis.characteristics) add(row, el('p', 'clinical-muted', diagnosis.characteristics));
+        if (diagnosis.interpretation) add(row, el('p', 'clinical-muted', `Interpretation: ${diagnosis.interpretation}`));
+        v1List(row, diagnosis.manifestations);
+        v1Sources(row, diagnosis, context);
+      }
+    }
+    if (array(summary.doctor_attention).length) {
+      const section = v1Card(overview, 'Doctor attention');
+      const priorities = {critical:0, high:1, moderate:2, low:3};
+      const alerts = [...summary.doctor_attention].sort((a,b) => (priorities[a.priority] ?? 4) - (priorities[b.priority] ?? 4));
+      for (const entry of alerts) {
+        const item = typeof entry === 'string' ? {issue:entry} : entry || {};
+        const row = add(section, el('div', 'clinical-v1-attention'));
+        add(row, el('strong', '', `${item.category || 'Review point'} · ${item.priority || 'Review'}`));
+        if (item.issue) add(row, el('p', '', item.issue));
+        if (item.action) add(row, el('p', 'clinical-muted', item.action));
+        v1Sources(row, item, context);
+      }
+    }
+    if (array(summary.clinical_timeline).length) {
+      const body = panel('timeline', 'Timeline');
+      const section = v1Card(body, 'Clinical timeline', true);
+      const events = [...summary.clinical_timeline].sort((a,b) => (b.date || '').localeCompare(a.date || ''));
+      for (const entry of events) {
+        const event = typeof entry === 'string' ? {event:entry} : entry || {};
+        const detail = add(section, el('details', 'clinical-v1-event'));
+        const head = add(detail, el('summary'));
+        add(head, el('time', '', dateLabel(event.date)));
+        add(head, el('strong', '', event.event || event.title || 'Documented event'));
+        if (event.documentation_type) add(detail, el('p', 'clinical-muted', event.documentation_type));
+        if (event.uncertainty) add(detail, el('p', 'clinical-review', event.uncertainty));
+        for (const key of ['findings','management']) {
+          if (array(event[key]).length) add(detail, el('h4', '', v1Label(key)));
+          v1List(detail, event[key]);
+        }
+        v1Sources(detail, event, context);
+      }
+    }
+    if (array(summary.medications).length) {
+      const body = panel('medications', 'Medications');
+      const medications = summary.medications.map(m => typeof m === 'string' ? {name:m} : m || {});
+      const latest = medications.filter(m => /latest documented/i.test(m.status || ''));
+      const earlier = medications.filter(m => !/latest documented/i.test(m.status || ''));
+      for (const [title, group] of [['Latest documented prescription', latest], ['Historical or uncertain', earlier]]) {
+        if (!group.length) continue;
+        const section = v1Card(body, title, true);
+        if (latest === group) add(section, el('p', 'clinical-muted', 'Latest prescription does not confirm current use.'));
+        v1Table(section, ['Medication', 'Dose', 'Schedule / duration', 'Date / status', 'Source'], group.map(med => [
+          td => { add(td, el('strong', '', med.name || 'Name uncertain')); if (med.generic_name) add(td, el('small', 'clinical-muted', med.generic_name)); },
+          med.dose || 'Not documented', [med.frequency, med.route, med.duration].filter(Boolean).join(' · '),
+          td => { if (med.last_prescribed_date || med.prescribed_date) add(td, el('span', '', dateLabel(med.last_prescribed_date || med.prescribed_date)));
+            add(td, el('small', 'clinical-muted', med.status || 'Uncertain')); },
+          td => v1Sources(td, med, context)
+        ]));
+      }
+    }
+    const hasDetail = Object.keys(status).length || array(summary.clinical_sections).length || array(summary.investigation_trends).length ||
+      array(summary.follow_up).length || array(summary.uncertainties).length || Object.keys(extraction).length;
+    if (hasDetail) {
+      const body = panel('details', 'More details');
+      if (Object.keys(status).length) renderV1LatestDetails(body, status, context);
+      if (array(summary.clinical_sections).length) {
+        const section = v1Card(body, 'Clinical sections', true);
+        for (const item of summary.clinical_sections) {
+          const detail = add(section, el('details', 'clinical-v1-event'));
+          add(detail, el('summary', '', item.title || 'Clinical section'));
+          if (item.summary) add(detail, el('p', 'clinical-v1-prose', item.summary));
+          v1List(detail, item.key_findings);
+          if (item.interpretation) add(detail, el('p', 'clinical-muted', `Interpretation: ${item.interpretation}`));
+          v1Sources(detail, item, context);
+        }
+      }
+      if (array(summary.investigation_trends).length) {
+        const section = v1Card(body, 'Investigation trends', true);
+        for (const trend of summary.investigation_trends) {
+          const detail = add(section, el('details', 'clinical-v1-event'));
+          add(detail, el('summary', '', `${trend.parameter || 'Parameter'}${trend.trend ? ' · ' + trend.trend : ''}`));
+          v1Table(detail, ['Date', 'Value', 'Source'], array(trend.values).map(value => [
+            dateLabel(value.date), `${value.value}${trend.unit ? ' ' + trend.unit : ''}`,
+            td => v1Sources(td, value, context)
+          ]));
+        }
+      }
+      for (const [key, title] of [['follow_up','Follow-up'], ['uncertainties','Uncertainties']]) {
+        if (!array(summary[key]).length) continue;
+        const section = v1Card(body, title);
+        for (const item of summary[key]) {
+          const row = add(section, el('div', 'clinical-v1-item'));
+          add(row, el('strong', '', item.type || item.category || title));
+          add(row, el('p', '', item.plan || item.description || item.text || 'Details not documented'));
+          if (item.status) add(row, el('small', 'clinical-muted', item.status));
+          v1Sources(row, item, context);
+        }
+      }
+      if (Object.keys(extraction).length) {
+        const section = v1Card(body, 'Extraction quality');
+        for (const [label, value] of [
+          ['Document pages reviewed', extraction.pages_reviewed != null && extraction.total_pdf_pages != null ?
+            `${extraction.pages_reviewed} of ${extraction.total_pdf_pages}` : null],
+          ['Unrelated pages excluded', array(extraction.excluded_unrelated_pages).join(', ')],
+          ['Clinical details fully verified', extraction.clinical_details_fully_verified],
+          ['Ready for doctor dashboard', extraction.ready_for_doctor_dashboard],
+          ['Ready for database merge', extraction.ready_for_database_merge]
+        ]) if (v1Present(value)) v1Detail(section, value, context, label);
+        v1List(section, extraction.blocking_reasons);
+      }
+    }
+    const known = new Set(['schema_version','patient','identity','clinical_snapshot','diagnoses','latest_status',
+      'clinical_timeline','clinical_sections','doctor_attention','medications','investigation_trends',
+      'follow_up','uncertainties','extraction_status']);
+    const extra = Object.entries(summary).filter(([key, value]) => !known.has(key) && v1Present(value));
+    if (extra.length) {
+      const body = panel('additional', 'Additional data');
+      for (const [key, value] of extra) v1Detail(v1Card(body, v1Label(key), true), value, context);
+    }
+    if (!overview.childElementCount) add(overview, el('p', 'clinical-review', 'No clinical sections were available. Review the source PDF.'));
   }
   function render(container, summary, context) {
     container.replaceChildren();
@@ -390,12 +663,12 @@
       add(container, el('p', 'clinical-review', 'Unknown clinical history format. Regenerate it.'));
       return;
     }
+    if (summary.schema_version === '1.0') { renderV1(container, summary, context); return; }
     if (summary.identity?.status === 'conflict') {
       add(container, el('p', 'clinical-review', 'Patient identity conflict. Do not use this as a consolidated history.'));
       if (summary.identity.conflict_details) add(container, el('p', '', summary.identity.conflict_details));
       return;
     }
-    if (summary.schema_version === '1.0') { renderV1(container, summary, context); return; }
     if (summary.warning) add(container, el('p', 'clinical-review', summary.warning));
     renderIdentity(container, summary, context);
     const body = add(container, el('div', 'clinical-dashboard'));
